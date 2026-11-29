@@ -191,3 +191,33 @@ test('user: POST / creates the user with insertOne and answers with its _id', as
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('user: DELETE /:id answers with the user as it is after the soft delete', async () => {
+  const app = express();
+  app.use(bodyParser.json());
+  const id = '57546d42ff435e591d083d04';
+  app.use((req, res, next) => {
+    // findOneAndUpdate as driver 4+ has it: returnDocument picks the document,
+    // returnOriginal is gone and, if passed, ignored - the original comes back.
+    req.db = { collection: () => ({
+      findOneAndUpdate(filter, update, options, callback) {
+        const before = { _id: id, login: 'pepe', status: 1 };
+        const after = Object.assign({}, before, update.$set);
+        callback(null, { value: options.returnDocument === 'after' ? after : before });
+      },
+    }) };
+    next();
+  });
+  app.use('/', require('../routes/user'));
+  const server = await new Promise(resolve => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/${id}`, { method: 'DELETE' });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.status, 3);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});

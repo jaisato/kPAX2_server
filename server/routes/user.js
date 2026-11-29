@@ -228,10 +228,17 @@ router.delete('/:id', function (req, res) {
   // findOneAndUpdate does the read and the write as one atomic operation, so
   // there is also no longer a window between "does this user exist" and
   // "mark it deleted".
+  //
+  // returnDocument: 'after', not returnOriginal: false. Both answer with the
+  // user as it is after the update in driver 3.7, but returnOriginal is
+  // deprecated there - the first DELETE of every run printed a
+  // DeprecationWarning - and gone in 4.x, which ignores it and answers with
+  // the user as it was before: status 1, as if the delete had not happened.
+  // The same move POST / made from insert() to insertOne().
   req.db.collection('users').findOneAndUpdate(
     { _id: new ObjectId(userId) },
     { $set: { status: 3, updated_at: new Date() } },
-    { returnOriginal: false },
+    { returnDocument: 'after' },
     function (err, result) {
       // if error, return 500
       if (err) return res.status(500).send('Error when users.findOneAndUpdate ' + err.message);

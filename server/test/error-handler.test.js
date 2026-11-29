@@ -17,7 +17,11 @@ const child = `
       headers: { 'Content-Type': 'application/json' },
       body: '{not json',
     });
-    process.stdout.write('\\nRESULT ' + JSON.stringify({ status: response.status, body: await response.text() }) + '\\n');
+    process.stdout.write('\\nRESULT ' + JSON.stringify({
+      status: response.status,
+      cors: response.headers.get('access-control-allow-origin'),
+      body: await response.text(),
+    }) + '\\n');
     process.exit(0);
   });
 `;
@@ -45,4 +49,14 @@ test('NODE_ENV=development still shows the stack trace', () => {
   const { status, body } = run('development');
   assert.equal(status, 400);
   assert.match(body, /node_modules/);
+});
+
+// A browser hides the status of a cross-origin response that has no
+// Access-Control-Allow-Origin: the fetch rejects as a CORS failure. body-parser
+// rejects a malformed body before any middleware after it runs, so the CORS
+// headers have to be set ahead of it for the 400 to reach the caller as one.
+test('a malformed JSON body is answered with the CORS headers too', () => {
+  const { status, cors } = run();
+  assert.equal(status, 400);
+  assert.equal(cors, '*');
 });

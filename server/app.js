@@ -65,25 +65,28 @@ app.use(logger('dev'));
 //   next();
 // });
 
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: false }));
-app.use(cookieParser());
-app.use(express.static(path.join(__dirname, 'public')));
-
 // CORS Enabled
 //
-// This sits ahead of the readiness guard below on purpose. The guard answers
-// 503 by short-circuiting, so anything registered after it is skipped for that
-// response - and a 503 without Access-Control-Allow-Origin is not a 503 as far
+// This comes before everything that can end a request. The readiness guard
+// below answers 503 by short-circuiting, and body-parser rejects a malformed or
+// oversized body (400, 413) by handing an error to the error handlers - either
+// way the middleware registered after them never runs for that response. And
+// a response without Access-Control-Allow-Origin is not a 503 or a 400 as far
 // as a browser is concerned: the fetch rejects as an opaque CORS failure and
-// the caller never sees the status, let alone the "try again" it is meant to
-// convey. Setting the headers first means every response carries them,
-// short-circuited or not.
+// the caller never sees the status, let alone the "try again" or "fix the
+// body" it is meant to convey. The headers used to be set after the body
+// parsers, so the 400 for invalid JSON was exactly that. Setting them first
+// means every response carries them, short-circuited or not.
 app.use(function (req, res, next) {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
   next();
 });
+
+app.use(bodyParser.json());
+app.use(bodyParser.urlencoded({ extended: false }));
+app.use(cookieParser());
+app.use(express.static(path.join(__dirname, 'public')));
 
 // first thing to do, add db to the request
 //

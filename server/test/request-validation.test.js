@@ -221,3 +221,43 @@ test('user: DELETE /:id answers with the user as it is after the soft delete', a
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+// containsCodeOperator() walks q recursively, so a filter nested a few thousand
+// levels deep - about 10 KB of query string - overflowed the stack and the
+// RangeError came back as a 500. MongoDB refuses anything past 100 levels, so
+// that is where a filter stops being one.
+// As a query string value: the brackets go unencoded, as a browser or fetch()
+// sends them, which is what fits 5000 levels in the server's header limit.
+function nested(levels) {
+  // The top-level object is the first level; the arrays inside add the rest.
+  return encodeURIComponent('{"a":') + '['.repeat(levels - 1) + ']'.repeat(levels - 1) + encodeURIComponent('}');
+}
+
+for (const resource of ['games', 'user']) {
+  for (const levels of [101, 5000]) {
+    test(`${resource}: /list with q nested ${levels} levels deep is a 400, not a 500`, () =>
+      withServer(resource, async (base, state) => {
+        const response = await fetch(`${base}/list?q=${nested(levels)}`);
+        assert.equal(response.status, 400);
+        assert.equal(await response.text(), 'Bad parameters');
+        assert.equal(state.findCalled, undefined);
+      }));
+  }
+
+  test(`${resource}: /list with q nested 100 levels deep is still accepted`, () =>
+    withServer(resource, async (base, state) => {
+      const response = await fetch(`${base}/list?q=${nested(100)}`);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), []);
+      assert.equal(state.findCalled, true);
+    }));
+
+  test(`${resource}: /list still finds $where hidden at the deepest allowed level`, () =>
+    withServer(resource, async (base, state) => {
+      const q = '{"$or":' + '['.repeat(98) + '{"$where":"1"}' + ']'.repeat(98) + '}';
+      const response = await fetch(`${base}/list?q=${encodeURIComponent(q)}`);
+      assert.equal(response.status, 400);
+      await response.text();
+      assert.equal(state.findCalled, undefined);
+    }));
+}

@@ -86,6 +86,51 @@ internals.isQueryObject = function (value) {
 var CODE_OPERATORS = ['$where', '$function', '$accumulator'];
 
 /**
+ * MongoDB accepts no more than 100 levels of nesting in a document, and a
+ * filter is one, so nothing deeper can be a query the server would run.
+ */
+var MAX_QUERY_DEPTH = 100;
+
+/**
+ * Whether a parsed query nests objects or arrays deeper than MongoDB allows.
+ *
+ * The list endpoints run containsCodeOperator() on whatever JSON `q` holds,
+ * and it walks the value recursively: q={"a":[[[...]]]} a few thousand levels
+ * deep - about 10 KB of query string - overflowed the stack, and the
+ * RangeError reached the client as a 500 "Maximum call stack size exceeded".
+ * Anything past MongoDB's limit is refused as a bad request instead, by this
+ * walk, which keeps its own stack and so cannot overflow; it stops at the
+ * first value that is too deep. The top-level object is level 1.
+ */
+internals.exceedsMaxDepth = function (value, maxDepth) {
+  var limit = maxDepth || MAX_QUERY_DEPTH;
+  var pending = [{ value: value, depth: 1 }];
+
+  while (pending.length) {
+    var item = pending.pop();
+    var node = item.value;
+
+    if (node === null || typeof node !== 'object') {
+      continue;
+    }
+
+    if (item.depth > limit) {
+      return true;
+    }
+
+    var children = Array.isArray(node) ? node : Object.keys(node).map(function (key) {
+      return node[key];
+    });
+
+    for (var i = 0; i < children.length; i++) {
+      pending.push({ value: children[i], depth: item.depth + 1 });
+    }
+  }
+
+  return false;
+};
+
+/**
  * Whether a parsed query object contains a code-executing operator anywhere,
  * however deeply nested - `{"$or": [{"$where": "..."}]}` hides it one level
  * down, so a check on the top-level keys alone would miss it.

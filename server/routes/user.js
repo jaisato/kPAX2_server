@@ -95,7 +95,9 @@ router.get('/list', function (req, res) {
     // remote execution inside the database process, not a filter. They are also
     // the one part of the query language that nothing here needs - every
     // documented use ({"status":3} and the like) is plain field matching.
-    if (!utils.isQueryObject(userQuery) || utils.containsCodeOperator(userQuery)) {
+    // exceedsMaxDepth() first: containsCodeOperator() recurses, and a value
+    // nested a few thousand levels deep overflowed the stack (a 500).
+    if (!utils.isQueryObject(userQuery) || utils.exceedsMaxDepth(userQuery) || utils.containsCodeOperator(userQuery)) {
       return res.status(400).send('Bad parameters');
     }
   };

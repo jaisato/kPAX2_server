@@ -117,7 +117,9 @@ router.get('/list', function (req, res, next) {
     // was given this check and this one was not, so /games/list was still
     // reachable the same way. Nothing documented here needs them: every example
     // ({"nlikes":{"$lt":15}} and the like) is plain field matching.
-    if (!utils.isQueryObject(gameQuery) || utils.containsCodeOperator(gameQuery)) {
+    // exceedsMaxDepth() first: containsCodeOperator() recurses, and a value
+    // nested a few thousand levels deep overflowed the stack (a 500).
+    if (!utils.isQueryObject(gameQuery) || utils.exceedsMaxDepth(gameQuery) || utils.containsCodeOperator(gameQuery)) {
       return res.status(400).send('Bad parameters');
     }
   };
